@@ -18,6 +18,7 @@ bool ItemContainerTrace::s_IsVerboseDebugOutputEnabled{ false };
 // Keeps track of the one ItemContainer with the mouse pointer over, if any.
 // The OnPointerExited method does not get invoked when the ItemContainer is scrolled away from the mouse pointer.
 // This static instance allows to clear the mouse over state when any other ItemContainer gets the mouse over state.
+// The displaced ItemContainer also has its mouse pressed state cleared and its visual state refreshed.
 static thread_local winrt::weak_ref<winrt::ItemContainer> s_mousePointerOverInstance = nullptr;
 
 ItemContainer::ItemContainer()
@@ -250,6 +251,21 @@ void ItemContainer::UpdateMultiSelectState(bool useTransitions)
     }
 }
 
+bool ItemContainer::IsDevicePointerOver(winrt::PointerDeviceType const& pointerDeviceType) const
+{
+    MUX_ASSERT(m_pointerInfo != nullptr);
+
+    switch (pointerDeviceType)
+    {
+    case winrt::PointerDeviceType::Touch:
+        return m_pointerInfo->IsTouchPointerOver();
+    case winrt::PointerDeviceType::Pen:
+        return m_pointerInfo->IsPenPointerOver();
+    default:
+        return m_pointerInfo->IsMousePointerOver();
+    }
+}
+
 void ItemContainer::ProcessPointerOver(winrt::PointerRoutedEventArgs const& args, bool isPointerOver)
 {
     if (m_pointerInfo)
@@ -266,10 +282,17 @@ void ItemContainer::ProcessPointerOver(winrt::PointerRoutedEventArgs const& args
             }
             else
             {
-                // Once a touch pointer leaves the ItemContainer it is no longer tracked because this
+                m_pointerInfo->ResetIsTouchPointerOver();
+
+                // Once the tracked touch pointer leaves the ItemContainer it is no longer tracked because this
                 // ItemContainer may never receive a PointerReleased, PointerCanceled or PointerCaptureLost
-                // for that PointerId.
-                m_pointerInfo->ResetAll();
+                // for that PointerId. Only the leaving pointer's state is discarded, so that an unrelated
+                // pointer exiting cannot cancel a press that is still in progress.
+                if (m_pointerInfo->IsPointerIdTracked(args.Pointer().PointerId()))
+                {
+                    m_pointerInfo->ResetPointerPressed();
+                    m_pointerInfo->ResetTrackedPointerId();
+                }
             }
         }
         else if (pointerDeviceType == winrt::PointerDeviceType::Pen)
@@ -280,10 +303,17 @@ void ItemContainer::ProcessPointerOver(winrt::PointerRoutedEventArgs const& args
             }
             else
             {
-                // Once a pen pointer leaves the ItemContainer it is no longer tracked because this
+                m_pointerInfo->ResetIsPenPointerOver();
+
+                // Once the tracked pen pointer leaves the ItemContainer it is no longer tracked because this
                 // ItemContainer may never receive a PointerReleased, PointerCanceled or PointerCaptureLost
-                // for that PointerId.
-                m_pointerInfo->ResetAll();
+                // for that PointerId. Only the leaving pointer's state is discarded, so that an unrelated
+                // pointer exiting cannot cancel a press that is still in progress.
+                if (m_pointerInfo->IsPointerIdTracked(args.Pointer().PointerId()))
+                {
+                    m_pointerInfo->ResetPointerPressed();
+                    m_pointerInfo->ResetTrackedPointerId();
+                }
             }
         }
         else
@@ -309,7 +339,7 @@ void ItemContainer::ProcessPointerOver(winrt::PointerRoutedEventArgs const& args
                     m_pointerInfo->ResetTrackedPointerId();
                 }
             }
-            UpdateMousePointerOverInstance(isPointerOver);
+            UpdateMousePointerOverInstance(isPointerOver, args.Pointer().PointerId());
         }
 
         if (m_pointerInfo->IsPointerOver() != oldIsPointerOver ||
@@ -355,7 +385,7 @@ void ItemContainer::ProcessPointerCanceled(winrt::PointerRoutedEventArgs const& 
                 m_pointerInfo->ResetIsMouseButtonPressed(true /*isForLeftMouseButton*/);
                 m_pointerInfo->ResetIsMouseButtonPressed(false /*isForLeftMouseButton*/);
                 m_pointerInfo->ResetIsMousePointerOver();
-                UpdateMousePointerOverInstance(false /*isPointerOver*/);
+                UpdateMousePointerOverInstance(false /*isPointerOver*/, 0 /*mousePointerId*/);
                 break;
             }
         }
@@ -377,7 +407,26 @@ void ItemContainer::OnPointerMoved(winrt::PointerRoutedEventArgs const& args)
 {
     __super::OnPointerMoved(args);
 
-    ProcessPointerOver(args, true /*isPointerOver*/);
+    if (m_pointerInfo == nullptr)
+    {
+        return;
+    }
+
+    auto const& pointer = args.Pointer();
+
+    // PointerMoved does not define the pointer over state - PointerEntered and PointerExited own it.
+    // It only repairs a state that is already known to be stale, which occurs when this ItemContainer is
+    // scrolled under a stationary pointer, since no PointerEntered is raised in that case (see the
+    // s_mousePointerOverInstance comment at the top of this file), and after ProcessPointerCanceled or an
+    // IsEnabled change cleared the state while the pointer is still over the ItemContainer.
+    // Mirrors the guarded re-instatement in ListViewBaseItem::OnPointerMoved. PointerMoved never clears the
+    // pointer over state and never touches the pressed state.
+    if (!IsDevicePointerOver(pointer.PointerDeviceType()))
+    {
+        ITEMCONTAINER_TRACE_VERBOSE(*this, TRACE_MSG_METH_INT, METH_NAME, this, pointer.PointerId());
+
+        ProcessPointerOver(args, true /*isPointerOver*/);
+    }
 }
 
 void ItemContainer::OnPointerExited(winrt::PointerRoutedEventArgs const& args)
@@ -446,7 +495,7 @@ void ItemContainer::OnPointerPressed(winrt::PointerRoutedEventArgs const& args)
         m_pointerInfo->SetIsMouseButtonPressed(pointerUpdateKind == winrt::PointerUpdateKind::LeftButtonPressed /*isForLeftMouseButton*/);
         canRaiseItemInvoked &= pointerUpdateKind == winrt::PointerUpdateKind::LeftButtonPressed;
         m_pointerInfo->SetIsMousePointerOver();
-        UpdateMousePointerOverInstance(true /*isPointerOver*/);
+        UpdateMousePointerOverInstance(true /*isPointerOver*/, pointerId);
         break;
     }
 
@@ -471,8 +520,6 @@ void ItemContainer::OnPointerReleased(winrt::PointerRoutedEventArgs const& args)
         return;
     }
 
-    m_pointerInfo->ResetTrackedPointerId();
-
     bool canRaiseItemInvoked = CanRaiseItemInvoked();
     auto const& pointerDeviceType = args.Pointer().PointerDeviceType();
 
@@ -495,6 +542,15 @@ void ItemContainer::OnPointerReleased(winrt::PointerRoutedEventArgs const& args)
         ITEMCONTAINER_TRACE_VERBOSE(*this, TRACE_MSG_METH_STR, METH_NAME, this, TypeLogging::PointerDeviceTypeToString(pointerDeviceType).c_str());
 
         m_pointerInfo->ResetPointerPressed();
+    }
+
+    // Only stop tracking the pointer once none of its buttons is pressed anymore. Resetting the tracked id
+    // before the pressed bits have been cleared would make a subsequent PointerReleased for the same
+    // PointerId bail out at the IsPointerIdTracked check above, leaving its pressed bit set and this
+    // ItemContainer stuck in its pressed visual state.
+    if (!m_pointerInfo->IsPressed())
+    {
+        m_pointerInfo->ResetTrackedPointerId();
     }
 
     if (canRaiseItemInvoked &&
@@ -626,7 +682,7 @@ void ItemContainer::UpdateCheckboxState()
     }
 }
 
-void ItemContainer::UpdateMousePointerOverInstance(bool isPointerOver)
+void ItemContainer::UpdateMousePointerOverInstance(bool isPointerOver, uint32_t mousePointerId)
 {
     auto strongMousePointerOverInstance = s_mousePointerOverInstance.get();
 
@@ -634,20 +690,19 @@ void ItemContainer::UpdateMousePointerOverInstance(bool isPointerOver)
     {
         if (strongMousePointerOverInstance == nullptr || strongMousePointerOverInstance != static_cast<winrt::ItemContainer>(*this))
         {
-            if (strongMousePointerOverInstance != nullptr)
-            {
-                ItemContainer* rawMousePointerOverInstance = winrt::get_self<ItemContainer>(strongMousePointerOverInstance);
-                if (rawMousePointerOverInstance->m_pointerInfo != nullptr)
-                {
-                    rawMousePointerOverInstance->m_pointerInfo->ResetIsMousePointerOver();
-                }
-            }
-
             // Previously we used get_weak() here, but we found the potential to hit a 
             // refcounting problem where in some scenarios the outer object gets
             // an extra Release() in this process.
             auto weakThis {winrt::make_weak(static_cast<winrt::ItemContainer>(*this))};
             s_mousePointerOverInstance = weakThis;
+
+            if (strongMousePointerOverInstance != nullptr)
+            {
+                // The static is updated before this call because ResetMousePointerState goes through the
+                // visual state manager, which is a synchronous callout that could otherwise re-enter this
+                // method and find the same stale instance recorded.
+                winrt::get_self<ItemContainer>(strongMousePointerOverInstance)->ResetMousePointerState(mousePointerId);
+            }
         }
     }
     else
@@ -656,6 +711,40 @@ void ItemContainer::UpdateMousePointerOverInstance(bool isPointerOver)
         {
             s_mousePointerOverInstance = nullptr;
         }
+    }
+}
+
+// Clears all mouse related pointer state and refreshes the visual state of the ItemContainer which lost the
+// mouse over status to another ItemContainer without receiving a PointerExited of its own. That happens when
+// it is scrolled away from the mouse pointer, potentially while a mouse button is held down.
+void ItemContainer::ResetMousePointerState(uint32_t mousePointerId)
+{
+    ITEMCONTAINER_TRACE_INFO(*this, TRACE_MSG_METH_INT, METH_NAME, this, mousePointerId);
+
+    if (m_pointerInfo == nullptr)
+    {
+        return;
+    }
+
+    const bool oldIsPointerOver = m_pointerInfo->IsPointerOver();
+    const bool oldIsPressed = m_pointerInfo->IsPressed();
+
+    m_pointerInfo->ResetIsMousePointerOver();
+    m_pointerInfo->ResetIsMouseButtonPressed(true /*isForLeftMouseButton*/);
+    m_pointerInfo->ResetIsMouseButtonPressed(false /*isForLeftMouseButton*/);
+
+    if (mousePointerId != 0 && m_pointerInfo->IsPointerIdTracked(mousePointerId))
+    {
+        m_pointerInfo->ResetTrackedPointerId();
+    }
+
+    // Only go through the visual state manager when the change is observable. That call is a synchronous
+    // callout on another ItemContainer instance, made from within this ItemContainer's pointer handler, so
+    // it is gated the same way as the one at the end of ProcessPointerOver.
+    if (m_pointerInfo->IsPointerOver() != oldIsPointerOver ||
+        m_pointerInfo->IsPressed() != oldIsPressed)
+    {
+        UpdateVisualState(true);
     }
 }
 

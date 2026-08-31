@@ -99,13 +99,15 @@ private:
 
     void ProcessPointerOver(winrt::PointerRoutedEventArgs const& args, bool isPointerOver);
     void ProcessPointerCanceled(winrt::PointerRoutedEventArgs const& args);
+    bool IsDevicePointerOver(winrt::PointerDeviceType const& pointerDeviceType) const;
 
     bool CanRaiseItemInvoked();
     
     void LoadSelectionCheckbox();
     void OnCheckToggle(winrt::IInspectable const& sender, winrt::RoutedEventArgs const& args);
     void UpdateCheckboxState();    
-    void UpdateMousePointerOverInstance(bool isPointerOver);
+    void UpdateMousePointerOverInstance(bool isPointerOver, uint32_t mousePointerId);
+    void ResetMousePointerState(uint32_t mousePointerId);
 
 #ifdef DBG
     static winrt::hstring DependencyPropertyToString(const winrt::IDependencyProperty& dependencyProperty);
