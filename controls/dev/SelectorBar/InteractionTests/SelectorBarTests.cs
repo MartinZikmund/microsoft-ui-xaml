@@ -67,6 +67,55 @@ namespace Microsoft.UI.Xaml.Tests.MUXControls.InteractionTests
             }
         }
 
+        [TestMethod]
+        [TestProperty("Description", "Verify SelectorBarItem visual state does not get stuck in the pressed state after the mouse is released outside the item. Regression test for GitHub issue 11067.")]
+        public void SelectorBarItemVisualStateNotStuckPressedAfterMouseReleasedOutside()
+        {
+            using (var setup = new TestSetupHelper(new[] { "SelectorBar Tests", "navigateToSample" }))
+            {
+                Wait.ForIdle();
+
+                Log.Comment("Retrieving selectorBarItemShared");
+                var selectorBarItemShared = FindElement.ById("selectorBarItemShared");
+                Verify.IsNotNull(selectorBarItemShared, "Verifying that SelectorBarItem selectorBarItemShared was found");
+
+                Log.Comment("Retrieving CurrentVisualStateTextBlock");
+                var currentVisualStateTextBlock = new Edit(FindElement.ById("CurrentVisualStateTextBlock"));
+                Verify.IsNotNull(currentVisualStateTextBlock, "Verifying that CurrentVisualStateTextBlock was found");
+
+                Log.Comment("Move the mouse over selectorBarItemShared.");
+                InputHelper.MoveMouse(selectorBarItemShared, 0, 0);
+                Wait.ForIdle();
+                Verify.AreEqual("UnselectedPointerOver", currentVisualStateTextBlock.GetText());
+
+                Log.Comment("Press the left mouse button on selectorBarItemShared.");
+                InputHelper.LeftMouseButtonDown(selectorBarItemShared);
+                Wait.ForIdle();
+                Verify.AreEqual("UnselectedPressed", currentVisualStateTextBlock.GetText());
+
+                Log.Comment("While still pressed, move the mouse outside selectorBarItemShared.");
+                InputHelper.MoveMouse(selectorBarItemShared, selectorBarItemShared.BoundingRectangle.Width, selectorBarItemShared.BoundingRectangle.Height);
+                Wait.ForIdle();
+
+                Log.Comment("Verify selectorBarItemShared left the Pressed state as soon as the mouse exited its bounds.");
+                Verify.AreEqual("UnselectedNormal", currentVisualStateTextBlock.GetText());
+
+                Log.Comment("Release the left mouse button while outside selectorBarItemShared.");
+                InputHelper.LeftMouseButtonUp(selectorBarItemShared, selectorBarItemShared.BoundingRectangle.Width, selectorBarItemShared.BoundingRectangle.Height);
+                Wait.ForIdle();
+
+                Log.Comment("Move the mouse back over selectorBarItemShared.");
+                InputHelper.MoveMouse(selectorBarItemShared, 0, 0);
+                Wait.ForIdle();
+
+                Log.Comment("Verify selectorBarItemShared is in the PointerOver state and did not get stuck in the Pressed state.");
+                Verify.AreEqual("UnselectedPointerOver", currentVisualStateTextBlock.GetText());
+
+                Log.Comment("Verify the release outside selectorBarItemShared did not select it.");
+                Verify.AreEqual("selectorBarItemFavorites", SelectorBarSelectedItem());
+            }
+        }
+
         private string SelectorBarSelectedItem()
         {
             Log.Comment("Retrieving tblSelectedSelectorBarItem");
