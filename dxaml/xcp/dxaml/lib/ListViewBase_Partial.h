@@ -729,6 +729,10 @@ namespace DirectUI
                 _Out_ bool* selectionPatternApplicable)
                 override;
 
+            _Check_return_ HRESULT IsSelectionEnabled(
+                _Out_ bool* selectionEnabled)
+                override;
+
             // Additional processing that occures after Selector has changed the
             // selected item.
             _Check_return_ HRESULT OnSelectionChanged(

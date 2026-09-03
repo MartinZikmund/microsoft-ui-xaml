@@ -1453,31 +1453,41 @@ IFACEMETHODIMP
     if (newIndex != -1)
     {
         UINT collectionIndex = 0;
+        bool selectionEnabled = true;
 
-        // If the ISelectionInfo is implemented by the DataSource,
-        // we let the DataSource handle selection
-        if (m_tpDataSourceAsSelectionInfo)
-        {
-            // In this case, we only want to update the SelectorItem.IsSelected property
-            // We do not want to update selection (or call any of the selection interfaces to select or deselect)
-            // Changing IsSelected will call Selector::NotifyListItemSelected
-            // In NotifyListItemSelected, we will not call selection interface functions when the Selection is prevented
-            PreventSelectionReentrancy();
+        IFC(IsSelectionEnabled(&selectionEnabled));
 
-            IFC(m_tpDataSourceAsSelectionInfo->IsSelected(newIndex, &hasItem));
-        }
-        else
+        // With selection turned off there is nothing to sync the container against, and clearing
+        // IsSelected would throw away state the app owns: TreeView keeps its own multi-select state
+        // while the ListView underneath it runs with SelectionMode="None", and an IsSelected binding
+        // would get a false written back into its data item.
+        if (selectionEnabled)
         {
-            IFC(m_selection.Has(newIndex, collectionIndex, hasItem));
-        }
+            // If the ISelectionInfo is implemented by the DataSource,
+            // we let the DataSource handle selection
+            if (m_tpDataSourceAsSelectionInfo)
+            {
+                // In this case, we only want to update the SelectorItem.IsSelected property
+                // We do not want to update selection (or call any of the selection interfaces to select or deselect)
+                // Changing IsSelected will call Selector::NotifyListItemSelected
+                // In NotifyListItemSelected, we will not call selection interface functions when the Selection is prevented
+                PreventSelectionReentrancy();
 
-        if (hasItem)
-        {
-            IFC(pSelectorItemNoRef->put_IsSelected(TRUE));
-        }
-        else
-        {
-            IFC(pSelectorItemNoRef->put_IsSelected(FALSE));
+                IFC(m_tpDataSourceAsSelectionInfo->IsSelected(newIndex, &hasItem));
+            }
+            else
+            {
+                IFC(m_selection.Has(newIndex, collectionIndex, hasItem));
+            }
+
+            if (hasItem)
+            {
+                IFC(pSelectorItemNoRef->put_IsSelected(TRUE));
+            }
+            else
+            {
+                IFC(pSelectorItemNoRef->put_IsSelected(FALSE));
+            }
         }
 
         // we cannot check for focus on every container here, since that is very expensive
@@ -1629,8 +1639,19 @@ _Check_return_
 
     INT newIndex = 0;
     SelectionChanger* pSelectionChanger = nullptr;
+    bool selectionEnabled = true;
 
     IFC(IndexFromContainer(pSelectorItem, &newIndex));
+
+    IFC(IsSelectionEnabled(&selectionEnabled));
+
+    // With selection turned off, IsSelected on a container belongs to whoever set it and must not
+    // start a selection change here. TreeView depends on this in multi-select mode: the ListView
+    // underneath it cannot select multiple items, so selecting one would clear all the others.
+    if (!selectionEnabled)
+    {
+        goto Cleanup;
+    }
 
     if (m_tpDataSourceAsSelectionInfo)
     {
@@ -4685,6 +4706,13 @@ _Check_return_ HRESULT Selector::IsSelectionPatternApplicable(
     _Out_ bool* selectionPatternApplicable)
 {
     *selectionPatternApplicable = true;
+    return S_OK;
+}
+
+_Check_return_ HRESULT Selector::IsSelectionEnabled(
+    _Out_ bool* selectionEnabled)
+{
+    *selectionEnabled = true;
     return S_OK;
 }
 

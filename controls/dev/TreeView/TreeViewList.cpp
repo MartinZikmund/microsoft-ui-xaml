@@ -112,7 +112,7 @@ void TreeViewList::OnContainerContentChanging(const winrt::IInspectable& /*sende
         }   
 
         treeViewItem->UpdateIndentation(targetNode.Depth());
-        treeViewItem->UpdateSelectionVisual(winrt::get_self<TreeViewNode>(targetNode)->SelectionState());
+        treeViewItem->UpdateSelectionVisual(winrt::get_self<TreeViewNode>(targetNode)->SelectionState(), true /* isRealizingContainer */);
     }
 }
 
@@ -320,11 +320,7 @@ void TreeViewList::OnDragLeave(winrt::DragEventArgs const& args)
 void TreeViewList::PrepareContainerForItemOverride(winrt::DependencyObject const& element, winrt::IInspectable const& item)
 {
     auto itemNode = NodeFromContainer(element);
-    TreeViewNode* itemNodeImplNoRef = winrt::get_self<TreeViewNode>(itemNode);
     winrt::TreeViewItem itemContainer = element.as<winrt::TreeViewItem>();
-
-    const auto selectionState = itemNodeImplNoRef->SelectionState();
-    
 
     //Set the expanded property to match that of the Node, and enable Drop by default
     itemContainer.AllowDrop(true);
@@ -359,14 +355,10 @@ void TreeViewList::PrepareContainerForItemOverride(winrt::DependencyObject const
     templateSettings->ExpandedGlyphVisibility(itemNode.IsExpanded() ? winrt::Visibility::Visible : winrt::Visibility::Collapsed);
     templateSettings->CollapsedGlyphVisibility(!itemNode.IsExpanded() ? winrt::Visibility::Visible : winrt::Visibility::Collapsed);
 
+    // The base no longer clears IsSelected on the container while selection is off, so the node's
+    // selection state survives this call. It can still change here - setting the data context lets
+    // a binding on IsSelected push the item's own value - and that change is the app's intent.
     __super::PrepareContainerForItemOverride(element, item);
-
-    
-
-    if (selectionState != itemNodeImplNoRef->SelectionState())
-    {
-        ListViewModel()->UpdateSelection(*itemNodeImplNoRef, selectionState);
-    }
 }
 
 winrt::DependencyObject TreeViewList::GetContainerForItemOverride()

@@ -531,9 +531,17 @@ _Check_return_ HRESULT ListViewBase::InitializeDataSourceSelectionInfo()
 _Check_return_ HRESULT ListViewBase::IsSelectionPatternApplicable(
     _Out_ bool* selectionPatternApplicable)
 {
+    IFC_RETURN(IsSelectionEnabled(selectionPatternApplicable));
+
+    return S_OK;
+}
+
+_Check_return_ HRESULT ListViewBase::IsSelectionEnabled(
+    _Out_ bool* selectionEnabled)
+{
     auto selectionMode = xaml_controls::ListViewSelectionMode::ListViewSelectionMode_None;
     IFC_RETURN(get_SelectionMode(&selectionMode));
-    *selectionPatternApplicable = (selectionMode != xaml_controls::ListViewSelectionMode::ListViewSelectionMode_None);
+    *selectionEnabled = (selectionMode != xaml_controls::ListViewSelectionMode::ListViewSelectionMode_None);
 
     return S_OK;
 }

@@ -263,6 +263,13 @@ void TreeViewItem::OnApplyTemplate()
     m_selectionBox.set(GetTemplateChildT<winrt::CheckBox>(c_multiSelectCheckBoxName, controlProtected));
     RegisterPropertyChangedCallback(winrt::SelectorItem::IsSelectedProperty(), { this, &TreeViewItem::OnIsSelectedChanged });
 
+    // A binding on IsSelected can push the item's value before the template is applied, i.e. before
+    // the callback above exists. Pick that value up now so the node matches the item.
+    if (IsSelected())
+    {
+        UpdateSelection(true);
+    }
+
     if (m_selectionBox)
     {
         m_checkedEventRevoker = m_selectionBox.get().Checked(winrt::auto_revoke, { this, &TreeViewItem::OnCheckToggle });
@@ -417,6 +424,7 @@ void TreeViewItem::OnCheckToggle(winrt::IInspectable const& sender, winrt::Route
         const auto selectionState = CheckBoxSelectionState(sender.as<winrt::CheckBox>());
         listControl->ListViewModel()->SelectByIndex(index, selectionState);
         UpdateTreeViewItemVisualState(selectionState);
+        UpdateIsSelectedProperty(selectionState, false /* isRealizingContainer */);
         RaiseSelectionChangeEvents(selectionState == TreeNodeSelectionState::Selected);
     }
 }
@@ -446,7 +454,7 @@ void TreeViewItem::UpdateSelection(bool isSelected)
     }
 }
 
-void TreeViewItem::UpdateSelectionVisual(TreeNodeSelectionState const& state)
+void TreeViewItem::UpdateSelectionVisual(TreeNodeSelectionState const& state, bool isRealizingContainer)
 {
     if (const auto treeView = AncestorTreeView())
     {
@@ -454,7 +462,7 @@ void TreeViewItem::UpdateSelectionVisual(TreeNodeSelectionState const& state)
         {
             if (listControl->IsMultiselect())
             {
-                UpdateMultipleSelection(state);
+                UpdateMultipleSelection(state, isRealizingContainer);
             }
             else
             {
@@ -477,7 +485,7 @@ void TreeViewItem::OnIsSelectedChanged(const winrt::DependencyObject& /*sender*/
     UpdateSelection(unbox_value<bool>(GetValue(args)));
 }
 
-void TreeViewItem::UpdateMultipleSelection(TreeNodeSelectionState const& state)
+void TreeViewItem::UpdateMultipleSelection(TreeNodeSelectionState const& state, bool isRealizingContainer)
 {
     switch(state)
     {
@@ -492,6 +500,28 @@ void TreeViewItem::UpdateMultipleSelection(TreeNodeSelectionState const& state)
         break;
     }
     UpdateTreeViewItemVisualState(state);
+    UpdateIsSelectedProperty(state, isRealizingContainer);
+}
+
+// In multi-selection mode the tree keeps selection in its own view model and the ListView
+// underneath runs with SelectionMode="None", so nothing else keeps SelectorItem::IsSelected
+// current. Mirror the node's state onto it so bindings to IsSelected see selection changes.
+void TreeViewItem::UpdateIsSelectedProperty(TreeNodeSelectionState const& state, bool isRealizingContainer)
+{
+    const bool isSelected = state == TreeNodeSelectionState::Selected;
+
+    // While the container is being attached to a node, a binding on IsSelected owns the property:
+    // the node can only add selection here, never clear it, so an item that arrives already
+    // selected keeps the value it came with.
+    if (isRealizingContainer && !isSelected)
+    {
+        return;
+    }
+
+    if (IsSelected() != isSelected)
+    {
+        IsSelected(isSelected);
+    }
 }
 
 bool TreeViewItem::IsSelectedInternal()
@@ -591,7 +621,7 @@ bool TreeViewItem::ToggleSelection()
 {
     const auto currentState = CheckBoxSelectionState(m_selectionBox.get());
     const auto newState = currentState == TreeNodeSelectionState::Selected ? TreeNodeSelectionState::UnSelected : TreeNodeSelectionState::Selected;
-    UpdateMultipleSelection(newState);
+    UpdateMultipleSelection(newState, false /* isRealizingContainer */);
     return newState == TreeNodeSelectionState::Selected;
 }
 

@@ -22,7 +22,7 @@ public:
     TreeViewItem();
     ~TreeViewItem();
 
-    void UpdateMultipleSelection(TreeNodeSelectionState const& state);
+    void UpdateMultipleSelection(TreeNodeSelectionState const& state, bool isRealizingContainer);
     void UpdateIndentation(int depth);
     bool IsSelectedInternal();
 
@@ -44,7 +44,7 @@ public:
     // IFrameworkElementOverrides
     void OnApplyTemplate();
     void UpdateSelection(bool isSelected);
-    void UpdateSelectionVisual(TreeNodeSelectionState const& state);
+    void UpdateSelectionVisual(TreeNodeSelectionState const& state, bool isRealizingContainer);
 
 private:
     template <typename T> T GetAncestorView();
@@ -81,6 +81,7 @@ private:
     bool IsInContentMode();
     TreeNodeSelectionState CheckBoxSelectionState(winrt::CheckBox const& checkBox);
     void UpdateTreeViewItemVisualState(TreeNodeSelectionState const& state);
+    void UpdateIsSelectedProperty(TreeNodeSelectionState const& state, bool isRealizingContainer);
     void RaiseSelectionChangeEvents(bool isSelected);
 
     static bool constexpr IsDirectionalKey(winrt::VirtualKey key);

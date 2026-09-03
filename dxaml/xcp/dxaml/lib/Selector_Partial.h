@@ -234,6 +234,11 @@ namespace DirectUI
         virtual _Check_return_ HRESULT IsSelectionPatternApplicable(
             _Out_ bool* selectionPatternApplicable);
 
+        // Whether this Selector manages selection at all. A ListView with SelectionMode="None"
+        // does not, and must then leave SelectorItem.IsSelected to whoever set it.
+        virtual _Check_return_ HRESULT IsSelectionEnabled(
+            _Out_ bool* selectionEnabled);
+
         _Check_return_ HRESULT ScrollIntoViewInternal(
             _In_ IInspectable* item,
             _In_ BOOLEAN isHeader,
