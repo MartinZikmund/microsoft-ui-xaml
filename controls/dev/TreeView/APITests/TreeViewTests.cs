@@ -810,6 +810,96 @@ namespace Microsoft.UI.Xaml.Tests.MUXControls.ApiTests
             });
         }
 
+        // Regression test for https://github.com/microsoft/microsoft-ui-xaml/issues/125
+        [TestMethod]
+        public void TreeViewItemIsSelectedBindingInMultipleSelectionMode()
+        {
+            ObservableCollection<TreeViewItemSource> data = null;
+            TreeView treeView = null;
+
+            RunOnUIThread.Execute(() =>
+            {
+                data = CreateTreeViewItemsSource();
+
+                // The item that is already selected before the tree ever realizes a container for it.
+                data[1].IsSelected = true;
+
+                string treeViewXamlStr = @"
+                <TreeView
+                        xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+                        xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
+                        SelectionMode=""Multiple""
+                        ItemsSource=""{Binding}"">
+                    <TreeView.ItemTemplate>
+                        <DataTemplate>
+                            <TreeViewItem
+                                IsExpanded=""True""
+                                ItemsSource=""{Binding Children}""
+                                Content=""{Binding Content}""
+                                IsSelected=""{Binding IsSelected, Mode=TwoWay}""/>
+                        </DataTemplate>
+                    </TreeView.ItemTemplate>
+                </TreeView>";
+
+                treeView = XamlReader.Load(treeViewXamlStr) as TreeView;
+                treeView.DataContext = data;
+
+                Content = treeView;
+                Content.UpdateLayout();
+            });
+
+            IdleSynchronizer.Wait();
+
+            RunOnUIThread.Execute(() =>
+            {
+                Log.Comment("Verify an item that starts out selected is selected in the tree");
+                Verify.IsTrue(data[1].IsSelected, "Preparing the container should not clear IsSelected on the item");
+                Verify.IsTrue(treeView.SelectedItems.Contains(data[1]), "SelectedItems should contain the item bound to IsSelected=true");
+
+                Log.Comment("Toggling the multi-select check box updates the bound IsSelected property");
+                GetMultiSelectCheckBox(treeView, data[0]).IsChecked = true;
+            });
+
+            IdleSynchronizer.Wait();
+
+            RunOnUIThread.Execute(() =>
+            {
+                Verify.IsTrue(data[0].IsSelected, "Checking the box should select the bound item");
+                Verify.IsTrue(data[0].Children[0].IsSelected, "Selecting an item should select its children");
+                Verify.IsTrue(data[1].IsSelected, "Selecting an item should not deselect the others");
+
+                Log.Comment("Unchecking the multi-select check box clears the bound IsSelected property");
+                GetMultiSelectCheckBox(treeView, data[0]).IsChecked = false;
+            });
+
+            IdleSynchronizer.Wait();
+
+            RunOnUIThread.Execute(() =>
+            {
+                Verify.IsFalse(data[0].IsSelected, "Unchecking the box should deselect the bound item");
+                Verify.IsFalse(data[0].Children[0].IsSelected, "Deselecting an item should deselect its children");
+
+                Log.Comment("Selecting through SelectedItems updates the bound IsSelected property");
+                treeView.SelectedItems.Add(data[0]);
+            });
+
+            IdleSynchronizer.Wait();
+
+            RunOnUIThread.Execute(() =>
+            {
+                Verify.IsTrue(data[0].IsSelected, "SelectedItems.Add should set IsSelected on the bound item");
+                Verify.IsTrue(GetMultiSelectCheckBox(treeView, data[0]).IsChecked == true, "The check box should follow the bound item");
+                Verify.IsTrue(data[1].IsSelected, "SelectedItems.Add should not deselect the others");
+            });
+        }
+
+        private CheckBox GetMultiSelectCheckBox(TreeView tree, object item)
+        {
+            var treeViewItem = tree.ContainerFromItem(item) as TreeViewItem;
+            Verify.IsNotNull(treeViewItem, "Expected a realized container for the item");
+            return VisualTreeUtils.FindVisualChildByName(treeViewItem, "MultiSelectCheckBox") as CheckBox;
+        }
+
         private void VerifySelectedNodesAndSelectedItems(TreeView treeView, string[] expected)
         {
             var expectedStr = String.Join(", ", expected);
