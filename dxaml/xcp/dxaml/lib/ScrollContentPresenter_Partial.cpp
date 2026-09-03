@@ -3038,11 +3038,16 @@ _Check_return_ HRESULT ScrollContentPresenter::CanUseActualWidthAsExtent(
         return S_OK;
     }
 
-    if (static_cast<FrameworkElement*>(pContentFE)->IsWidthSpecified())
+    DOUBLE contentFEWidth = 0.0;
+    IFC_RETURN(pContentFE->get_Width(&contentFEWidth));
+    if (!DoubleUtil::IsNaN(contentFEWidth))
     {
-        // When the child has a non-default Width, MinWidth or MaxWidth, the
-        // desired width reflects the correct extent to push via IScrollInfo,
-        // while the actual width does not.
+        // A Width pins the arranged width to the desired width, so the actual width adds nothing and
+        // the desired width is the correct extent to push via IScrollInfo.
+        // MinWidth and MaxWidth do not pin it: with a Stretch alignment the child is arranged at
+        // min(viewport width, MaxWidth), which can exceed its desired width. The extent has to describe
+        // that arranged width, or DirectManipulation centers the child against the wrong size and it
+        // renders off center. See microsoft-ui-xaml#4619.
         return S_OK;
     }
 
@@ -3089,11 +3094,12 @@ _Check_return_ HRESULT ScrollContentPresenter::CanUseActualHeightAsExtent(
         return S_OK;
     }
 
-    if (static_cast<FrameworkElement*>(pContentFE)->IsHeightSpecified())
+    DOUBLE contentFEHeight = 0.0;
+    IFC_RETURN(pContentFE->get_Height(&contentFEHeight));
+    if (!DoubleUtil::IsNaN(contentFEHeight))
     {
-        // When the child has a non-default Height, MinHeight or MaxHeight, the
-        // desired height reflects the correct extent to push via IScrollInfo,
-        // while the actual height does not.
+        // A Height pins the arranged height to the desired height - see the CanUseActualWidthAsExtent
+        // comment above for why MinHeight and MaxHeight must not disable this mode.
         return S_OK;
     }
 
