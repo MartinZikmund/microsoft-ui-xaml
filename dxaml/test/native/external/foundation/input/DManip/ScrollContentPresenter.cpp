@@ -451,6 +451,74 @@ namespace Microsoft { namespace UI { namespace Xaml { namespace Tests {
         }
 
         //------------------------------------------------------------------------
+        // Test case: Regression test for microsoft-ui-xaml#4619. A Stretch-aligned
+        // child capped by MaxWidth is arranged at that MaxWidth, so the IScrollInfo
+        // extent must report that arranged width and not the smaller desired width.
+        // When it reported the desired width, DirectManipulation centered the child
+        // against the wrong size, so it rendered off center and shifted again every
+        // time the content's desired width changed.
+        //------------------------------------------------------------------------
+        void ScrollContentPresenter::StretchAlignmentWithMaxWidth()
+        {
+            const double viewportWidth = 600.0;
+            const double maxWidth = 450.0;
+
+            xaml_controls::ScrollViewer^ scrollViewer = nullptr;
+            xaml_controls::StackPanel^ content = nullptr;
+            xaml_controls::Border^ filler = nullptr;
+
+            TestServices::WindowHelper->SetWindowSizeOverride(wf::Size(800, 600));
+
+            RunOnUIThread([&]()
+            {
+                // Desired width (200) < MaxWidth (450) < viewport width (600).
+                filler = ref new xaml_controls::Border();
+                filler->Width = 200;
+                filler->Height = 50;
+
+                content = ref new xaml_controls::StackPanel();
+                content->MaxWidth = maxWidth;
+                content->HorizontalAlignment = xaml::HorizontalAlignment::Stretch;
+                content->Children->Append(filler);
+
+                scrollViewer = ref new xaml_controls::ScrollViewer();
+                scrollViewer->Width = viewportWidth;
+                scrollViewer->Height = 200;
+                scrollViewer->HorizontalScrollBarVisibility = xaml_controls::ScrollBarVisibility::Disabled;
+                scrollViewer->VerticalScrollBarVisibility = xaml_controls::ScrollBarVisibility::Auto;
+                scrollViewer->Content = content;
+
+                TestServices::WindowHelper->WindowContent = scrollViewer;
+            });
+
+            TestServices::WindowHelper->WaitForIdle();
+
+            RunOnUIThread([&]()
+            {
+                LOG_OUTPUT(L"Content ActualWidth=%lf, ScrollViewer ExtentWidth=%lf.", content->ActualWidth, scrollViewer->ExtentWidth);
+                VERIFY_ARE_EQUAL(maxWidth, content->ActualWidth);
+                VERIFY_ARE_EQUAL(content->ActualWidth, scrollViewer->ExtentWidth);
+            });
+
+            RunOnUIThread([&]()
+            {
+                LOG_OUTPUT(L"Growing the content while it stays narrower than MaxWidth.");
+                filler->Width = 300;
+            });
+
+            TestServices::WindowHelper->WaitForIdle();
+
+            RunOnUIThread([&]()
+            {
+                // The arranged width and the extent must both stay pinned to MaxWidth. Letting the
+                // extent track the desired width is what made the content jump on every keystroke.
+                LOG_OUTPUT(L"Content ActualWidth=%lf, ScrollViewer ExtentWidth=%lf.", content->ActualWidth, scrollViewer->ExtentWidth);
+                VERIFY_ARE_EQUAL(maxWidth, content->ActualWidth);
+                VERIFY_ARE_EQUAL(content->ActualWidth, scrollViewer->ExtentWidth);
+            });
+        }
+
+        //------------------------------------------------------------------------
         // Test case: Tests the assignment of a viewport interaction.  We can't
         // really test if the interaction is in place, but we can test that the
         // process doesn't fail as we add/remove/swap viewer content.

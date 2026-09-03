@@ -53,6 +53,10 @@ namespace Microsoft { namespace UI { namespace Xaml { namespace Tests {
                 TEST_METHOD_PROPERTY(L"Description", L"Tests alignment of ScrollContentPresenter content with a Stretch alignment for text controls.")
             END_TEST_METHOD()
 
+            BEGIN_TEST_METHOD(StretchAlignmentWithMaxWidth)
+                TEST_METHOD_PROPERTY(L"Description", L"Tests that a Stretch-aligned ScrollContentPresenter child capped by MaxWidth reports its arranged width as the ScrollViewer extent.")
+            END_TEST_METHOD()
+
             BEGIN_TEST_METHOD(ViewportInteraction)
                 TEST_METHOD_PROPERTY(L"Description", L"Tests assignment of viewport interactions to scroll viewers")
                 TEST_METHOD_PROPERTY(L"VelocityTestPass:OneCoreStrict", L"Desktop")
