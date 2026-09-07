@@ -183,7 +183,21 @@ public:
         TEST_METHOD_PROPERTY(L"HasAssociatedMasterFile", L"True")
     END_TEST_METHOD()
 
+    BEGIN_TEST_METHOD(CustomPathInCanvas)
+        TEST_METHOD_PROPERTY(L"Description", L"Renders a Path and a type derived from Path in a Canvas and verifies both render their geometry the same way. Regression test for GitHub issue 8793.")
+        TEST_METHOD_PROPERTY(L"TestPass:IncludeOnlyOn", L"Desktop")
+    END_TEST_METHOD()
+
 private:
+    // A custom (app defined) shape type. Deriving from Path makes the shape take part in layout
+    // even under a parent that doesn't do layout, which used to change the way it rendered.
+    ref class CustomPath sealed : public Microsoft::UI::Xaml::Shapes::Path
+    {
+    public:
+        CustomPath()
+        {}
+    };
+
     inline Platform::String^ GetResourcesPath() const;
 
     void EllipseTestInternal(Microsoft::UI::Xaml::Tests::Common::DCompRendering dcompRendering);

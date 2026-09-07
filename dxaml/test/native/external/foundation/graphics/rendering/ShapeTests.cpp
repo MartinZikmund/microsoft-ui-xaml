@@ -1642,4 +1642,149 @@ void ShapeTests::MaxTextureSize()
     TestServices::Utilities->VerifyMockDCompOutput(MockDComp::SurfaceComparison::ReferencedOnly);
 }
 
+////////////////////////////////////////////////////////////////////////////
+
+namespace
+{
+    // Creates a 40 x 40 square that sits entirely above the origin, i.e. in negative coordinate space.
+    PathGeometry^ CreateSquareAboveOriginGeometry()
+    {
+        auto line1 = ref new LineSegment();
+        line1->Point = Point(40, -40);
+
+        auto line2 = ref new LineSegment();
+        line2->Point = Point(40, 0);
+
+        auto line3 = ref new LineSegment();
+        line3->Point = Point(0, 0);
+
+        PathSegmentCollection^ segCollection = ref new PathSegmentCollection();
+        segCollection->Append(line1);
+        segCollection->Append(line2);
+        segCollection->Append(line3);
+
+        auto pathFigure = ref new PathFigure();
+        pathFigure->StartPoint = Point(0, -40);
+        pathFigure->Segments = segCollection;
+        pathFigure->IsClosed = true;
+
+        PathFigureCollection^ figCollection = ref new PathFigureCollection();
+        figCollection->Append(pathFigure);
+
+        PathGeometry^ pathGeometry = ref new PathGeometry();
+        pathGeometry->Figures = figCollection;
+
+        return pathGeometry;
+    }
+}
+
+// Regression test for https://github.com/microsoft/microsoft-ui-xaml/issues/8793.
+// A type derived from Path is a layout element, so it gets measured and arranged even inside a
+// Canvas, which doesn't size its children. That layout size must not be used as the shape's element
+// bounds: here the geometry lies entirely in negative coordinate space, which gives the element a
+// layout height of 0 and used to make the derived shape disappear while Path itself rendered fine.
+void ShapeTests::CustomPathInCanvas()
+{
+    TestCleanupWrapper cleanup;
+    WUCRenderingScopeGuard guard(DCompRendering::WUCCompleteSynchronousCompTree);
+
+    const float canvasWidth = 200;
+    const float canvasHeight = 100;
+
+    auto windowHelper = TestServices::WindowHelper;
+    windowHelper->SetWindowSizeOverride(wf::Size(400, 300));
+
+    Canvas^ canvas = nullptr;
+    RenderTargetBitmap^ rtb = nullptr;
+    IBuffer^ buffer = nullptr;
+    auto renderedEvent = std::make_shared<Event>();
+    auto getPixelsEvent = std::make_shared<Event>();
+
+    RunOnUIThread([&]()
+    {
+        canvas = ref new Canvas();
+        canvas->Width = canvasWidth;
+        canvas->Height = canvasHeight;
+        canvas->Background = ref new xaml_media::SolidColorBrush(ColorHelper::FromArgb(255, 255, 255, 255));
+
+        // Both shapes draw the same square, which covers (20, 20) - (60, 60) for the built-in Path
+        // and (120, 20) - (160, 60) for the derived one.
+        xaml_shapes::Path^ path = ref new xaml_shapes::Path();
+        path->Data = CreateSquareAboveOriginGeometry();
+        path->Fill = ref new xaml_media::SolidColorBrush(ColorHelper::FromArgb(255, 255, 0, 0));
+        Canvas::SetLeft(path, 20);
+        Canvas::SetTop(path, 60);
+        canvas->Children->Append(path);
+
+        CustomPath^ customPath = ref new CustomPath();
+        customPath->Data = CreateSquareAboveOriginGeometry();
+        customPath->Fill = ref new xaml_media::SolidColorBrush(ColorHelper::FromArgb(255, 255, 0, 0));
+        Canvas::SetLeft(customPath, 120);
+        Canvas::SetTop(customPath, 60);
+        canvas->Children->Append(customPath);
+
+        windowHelper->WindowContent = canvas;
+    });
+    windowHelper->WaitForIdle();
+
+    RunOnUIThread([&]()
+    {
+        rtb = ref new RenderTargetBitmap();
+        LOG_OUTPUT(L"Invoking RenderTargetBitmap::RenderAsync.");
+
+        create_task(rtb->RenderAsync(canvas)).then([&renderedEvent]()
+        {
+            LOG_OUTPUT(L"RenderTargetBitmap::RenderAsync completed.");
+            renderedEvent->Set();
+        });
+    });
+    renderedEvent->WaitForDefault();
+
+    RunOnUIThread([&]()
+    {
+        auto getPixelsAsyncOperation = rtb->GetPixelsAsync();
+
+        getPixelsAsyncOperation->Completed = ref new wf::AsyncOperationCompletedHandler<IBuffer^>(
+            [&buffer, getPixelsEvent](wf::IAsyncOperation<IBuffer^>^ operation, wf::AsyncStatus)
+        {
+            LOG_OUTPUT(L"GetPixelsAsync operation completed.");
+            buffer = operation->GetResults();
+            getPixelsEvent->Set();
+        });
+    });
+    getPixelsEvent->WaitForDefault();
+    windowHelper->WaitForIdle();
+
+    RunOnUIThread([&]()
+    {
+        DataReader^ dataReader = DataReader::FromBuffer(buffer);
+        Platform::Array<byte>^ pixels = ref new Platform::Array<byte>(buffer->Length);
+        dataReader->ReadBytes(pixels);
+
+        const int pixelWidth = rtb->PixelWidth;
+        const int pixelHeight = rtb->PixelHeight;
+        VERIFY_ARE_EQUAL(buffer->Length, static_cast<unsigned int>(pixelWidth * pixelHeight * 4));
+
+        // The bitmap is rendered at the rasterization scale of the tree, so sample relative to it.
+        const double scale = pixelWidth / canvasWidth;
+
+        auto verifyPixelIsRed = [&](double x, double y, Platform::String^ description)
+        {
+            const int index = ((static_cast<int>(y * scale) * pixelWidth) + static_cast<int>(x * scale)) * 4;
+
+            LOG_OUTPUT(L"%s pixel (%d, %d) expected to be red = %d, %d, %d, %d",
+                description->Data(), static_cast<int>(x), static_cast<int>(y),
+                pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3]);
+
+            VERIFY_ARE_EQUAL(pixels[index], 0);         // Blue
+            VERIFY_ARE_EQUAL(pixels[index + 1], 0);     // Green
+            VERIFY_ARE_EQUAL(pixels[index + 2], 255);   // Red
+            VERIFY_ARE_EQUAL(pixels[index + 3], 255);   // Alpha
+        };
+
+        verifyPixelIsRed(40, 40, L"Path");
+        verifyPixelIsRed(140, 40, L"Path derived type");
+    });
+}
+
 } } } } } }
