@@ -274,7 +274,7 @@ CShape::GetStretchTransform(
 
         rcNatural = ToXRectF(naturalBounds);
 
-        if ((!m_fIsDefaultWidth && !m_fIsDefaultHeight) || (HasLayoutStorage()))
+        if ((!m_fIsDefaultWidth && !m_fIsDefaultHeight) || HasLayoutBounds())
         {
             //
             // The bounds of the clipped/stretched shape need to account for the
@@ -730,6 +730,28 @@ void CShape::OnContentDirty()
 //------------------------------------------------------------------------
 //
 //  Synopsis:
+//      Returns whether the layout size of this shape can be used as its
+//      element bounds, which are used for stretching and clipping.
+//
+//      A shape that is a layout element itself - which is the case for a
+//      custom shape, see CPath::GetIsLayoutElement - is measured and arranged
+//      even when its parent doesn't do layout (e.g. a Canvas). Its layout size
+//      is then just its own desired size rather than a size imposed by the
+//      parent, so it must not be treated as element bounds. Otherwise a shape
+//      derived from Path would render differently than Path itself, which
+//      isn't laid out at all under such a parent and falls back to the natural
+//      bounds of its geometry.
+//
+//------------------------------------------------------------------------
+bool
+CShape::HasLayoutBounds() const
+{
+    return HasLayoutStorage() && (!GetIsLayoutElement() || !!GetIsParentLayoutElement());
+}
+
+//------------------------------------------------------------------------
+//
+//  Synopsis:
 //      Returns whether we should render this shape. Optionally returns
 //      the bounds of the shape, including the entire stroke.
 //
@@ -748,7 +770,8 @@ CShape::ShouldRender(
     // (i.e. the parent is a Canvas that doesn't do layout and there's no explicit size set),
     // then we fall back to the natural bounds of the geometry.
     //
-    bool hasElementBounds = areBothDimensionsSet || HasLayoutStorage();
+    const bool hasLayoutBounds = HasLayoutBounds();
+    bool hasElementBounds = areBothDimensionsSet || hasLayoutBounds;
     XRECTF elementBounds = {};
     bool areDimensionsNonZero = true;
     if (hasElementBounds)
@@ -774,9 +797,9 @@ CShape::ShouldRender(
     //      non-zero width and an explicit non-zero height set.
     //    - Or, if the parent is a Canvas that doesn't do layout, has neither an explicit
     //      width nor an explicit height set.
-    return (HasLayoutStorage() && areDimensionsNonZero)     // Has non-zero layout size
-        || (areBothDimensionsSet && areDimensionsNonZero)   // Has non-zero explicit size
-        || (!HasLayoutStorage() && isNeitherDimensionSet);  // Has no layout size and no explicit size
+    return (hasLayoutBounds && areDimensionsNonZero)       // Has non-zero layout size
+        || (areBothDimensionsSet && areDimensionsNonZero)  // Has non-zero explicit size
+        || (!hasLayoutBounds && isNeitherDimensionSet);    // Has no layout size and no explicit size
 }
 
 //------------------------------------------------------------------------

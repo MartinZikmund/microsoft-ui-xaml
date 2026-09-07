@@ -196,6 +196,9 @@ protected:
 private:
     _Check_return_ HRESULT GetStretchTransform(_Out_ CMILMatrix *pMatrix);
 
+    // Whether the layout size of this shape can be used as its element bounds.
+    bool HasLayoutBounds() const;
+
 public:
     CBrush *m_pFill;
     CGeometry *m_pRender;
